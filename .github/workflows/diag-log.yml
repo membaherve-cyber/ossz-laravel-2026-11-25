@@ -1,0 +1,31 @@
+name: Live diagnostic (read remote laravel.log)
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - name: Read remote state + laravel.log tail
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASS: ${{ secrets.FTP_PASS }}
+        run: |
+          set -uo pipefail
+          echo "== storage/logs listing =="
+          lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" -e "set ssl:verify-certificate no; set ftp:passive-mode on; set net:max-retries 6; ls -l public_html/storage/logs; bye" || true
+          echo "== download laravel.log =="
+          lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" -e "set ssl:verify-certificate no; set ftp:passive-mode on; set net:max-retries 6; get public_html/storage/logs/laravel.log -o /tmp/lar.log; bye" || true
+          if [ -f /tmp/lar.log ]; then
+            echo "== log size =="; wc -c /tmp/lar.log
+            echo "== last 40 lines =="
+            tail -40 /tmp/lar.log
+            echo "== last 10 error summaries =="
+            grep -oE "] production\.[A-Z]+: [^#]{0,220}" /tmp/lar.log | tail -10 || true
+          else
+            echo "laravel.log download failed or missing"
+          fi
+          echo "== public_html root listing =="
+          lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" -e "set ssl:verify-certificate no; set ftp:passive-mode on; set net:max-retries 6; ls -a public_html; bye" || true
