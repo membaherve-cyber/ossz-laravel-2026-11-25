@@ -106,6 +106,12 @@ Route::get('/system/rebuild-db/{key}', function (string $key) {
     ->withoutMiddleware([
         \Illuminate\Session\Middleware\StartSession::class,
         \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+        // The CSRF middleware's post-response token regeneration touches
+        // $request->session(); with StartSession stripped that throws
+        // "Session store not set on request" AFTER the rebuild finished,
+        // masking a successful result with a 500. Safe to strip: GET-only,
+        // secret-keyed, self-locking.
+        \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
     ])->name('system.rebuild-db');
 
 // ── Storefront ──────────────────────────────────────────────────────
