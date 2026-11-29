@@ -2,7 +2,11 @@ name: Live health check (scheduled)
 
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    # Every 6 hours (was every 30 min). Frequent curl probes from datacenter
+    # IPs are a classic anti-bot trigger — the host's openresty challenge
+    # layer is intermittently intercepting pages/assets, so we keep our own
+    # footprint minimal until Namecheap disables it.
+    - cron: '15 */6 * * *'
   workflow_dispatch:
 
 permissions:

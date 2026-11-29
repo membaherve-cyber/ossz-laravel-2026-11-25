@@ -1,0 +1,51 @@
+name: Vantage probe (is the WAF challenge per-IP or site-global?)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe pages and assets with browser-like headers
+        run: |
+          set -uo pipefail
+          BASE="https://osszcollection.com"
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+          probe() { # url  label
+            local out="/tmp/$(echo "$2" | tr ' /' '__').body"
+            local hdr="/tmp/$(echo "$2" | tr ' /' '__').hdr"
+            curl -s --max-time 30 -A "$UA" \
+              -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+              -H "Accept-Language: en-US,en;q=0.9" \
+              -c /tmp/cj -b /tmp/cj -D "$hdr" "$1" -o "$out" || true
+            local ct size title
+            ct=$(grep -i '^content-type:' "$hdr" | tr -d '\r' | awk '{print $2}')
+            size=$(wc -c < "$out")
+            title=$(grep -oE '<title>[^<]*</title>' "$out" | head -1)
+            local verdict="OK"
+            if echo "$title" | grep -qE "One moment|Loader" || \
+               { echo "$ct" | grep -q "text/html" && echo "$2" | grep -qE "\.(css|js)$"; }; then
+              verdict="CHALLENGED"
+            fi
+            echo "$2 -> ct=$ct size=$size $title [$verdict]"
+          }
+
+          echo "== runner egress IP =="
+          curl -s --max-time 15 https://api.ipify.org; echo
+
+          echo "== pages (5 probes each) =="
+          for i in 1 2 3 4 5; do probe "$BASE/" "/ (try $i)"; sleep 2; done
+          for i in 1 2 3; do probe "$BASE/login" "/login (try $i)"; sleep 2; done
+
+          echo "== assets (5 probes each) =="
+          for i in 1 2 3 4 5; do probe "$BASE/css/app.css" "/css/app.css (try $i)"; sleep 2; done
+          for i in 1 2 3 4 5; do probe "$BASE/js/app.js" "/js/app.js (try $i)"; sleep 2; done
+
+          echo "== interpretation =="
+          echo "If assets mostly OK here but challenged from other IPs, the challenge is per-IP."
+          echo "If challenged here too (fresh datacenter IP, browser UA, cookies), it is site-global."
