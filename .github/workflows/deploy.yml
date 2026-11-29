@@ -211,33 +211,29 @@ jobs:
             echo "quit"
           } | lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST"
           echo "Remote wiped (kept .env, vendor/, .well-known/) + runtime skeleton ensured."
-      - name: Ensure .env exists (self-heal after a manual clear of public_html)
+      - name: Sync .env credentials (force — committed env-production is canonical)
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
           FTP_USER: ${{ secrets.FTP_USER }}
           FTP_PASS: ${{ secrets.FTP_PASS }}
         run: |
           set -euo pipefail
-          has_env=$(lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<'LFTP' 2>/dev/null || true
+          lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<'LFTP'
           set ssl:verify-certificate no
           set ftp:passive-mode on
           set net:max-retries 6
-          ls -a public_html
+          set cmd:fail-exit no
+          put .github/env-production -o public_html/.env.new
+          mv -f public_html/.env public_html/.env.bak-prev
+          mv -f public_html/.env.new public_html/.env
           quit
           LFTP
-          )
-          if echo "$has_env" | awk '{print $NF}' | grep -qx '.env'; then
-            echo "Remote .env present — kept untouched (live credentials preserved)."
+          check=$(lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" -e "set ssl:verify-certificate no; set ftp:passive-mode on; ls -l public_html/.env; bye" 2>/dev/null || true)
+          if echo "$check" | grep -q '\.env'; then
+            echo "Remote .env synced from committed .github/env-production (previous kept as .env.bak-prev)."
           else
-            echo "Remote .env MISSING — recreating from committed .github/env-production"
-            lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<'LFTP'
-          set ssl:verify-certificate no
-          set ftp:passive-mode on
-          set net:max-retries 6
-          put .github/env-production -o public_html/.env
-          quit
-          LFTP
-            echo "Remote .env recreated."
+            echo "ERROR: .env missing on remote after sync"
+            exit 1
           fi
       - name: Push code to Namecheap (mirror + verify + retry)
         env:
