@@ -336,7 +336,8 @@ jobs:
           check "/offline" ""
           # sw.js must never be HTTP-cached and must be the current version
           curl -sI "$BASE/sw.js" | grep -qi "cache-control: no-cache" || { echo "sw.js is cacheable — stale-worker wedge risk"; exit 1; }
-          curl -s "$BASE/sw.js" | grep -q "ossz-v3" || { echo "sw.js is not the v3 worker"; exit 1; }
+          # Version-agnostic: the served worker must be byte-identical to the repo copy.
+          if ! diff -q <(curl -s "$BASE/sw.js") public/sw.js >/dev/null 2>&1; then echo "served sw.js differs from repo copy — stale worker deployed"; exit 1; fi
           # www must land on the HTTPS apex in one hop
           WWW_LOC=$(curl -s -o /dev/null -w '%{redirect_url}' "https://www.osszcollection.com/")
           echo "www redirect: $WWW_LOC"
