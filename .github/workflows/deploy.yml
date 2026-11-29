@@ -224,8 +224,8 @@ jobs:
           set net:max-retries 6
           set cmd:fail-exit no
           put .github/env-production -o public_html/.env.new
-          mv -f public_html/.env public_html/.env.bak-prev
-          mv -f public_html/.env.new public_html/.env
+          mv public_html/.env public_html/.env.bak-prev
+          mv public_html/.env.new public_html/.env
           quit
           LFTP
           check=$(lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" -e "set ssl:verify-certificate no; set ftp:passive-mode on; ls -l public_html/.env; bye" 2>/dev/null || true)
