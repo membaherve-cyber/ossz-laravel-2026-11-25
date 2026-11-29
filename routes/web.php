@@ -58,8 +58,19 @@ Route::get('/system/rebuild-db/{key}', function (string $key) {
         }
     }
 
-    \Artisan::call('migrate:fresh', ['--force' => true]);
-    \Artisan::call('db:seed', ['--force' => true]);
+    try {
+        \Artisan::call('migrate:fresh', ['--force' => true]);
+        \Artisan::call('db:seed', ['--force' => true]);
+    } catch (\Throwable $e) {
+        // Self-diagnosing: surface the exact failure in the response so a
+        // broken rebuild never requires server log access to figure out.
+        // The lock is NOT written — a fixed environment can retry.
+        return response()->json([
+            'ok' => false,
+            'error' => get_class($e),
+            'message' => $e->getMessage(),
+        ], 500, [], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    }
 
     file_put_contents($lock, 'rebuilt '.now()->toIso8601String()." by /system/rebuild-db\n");
 
@@ -86,7 +97,16 @@ Route::get('/system/rebuild-db/{key}', function (string $key) {
         ],
         'locked' => 'yes — this endpoint is now disabled until the lock file is removed',
     ], 200, [], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-})->middleware('throttle:3,1')->name('system.rebuild-db');
+})->middleware('throttle:3,1')
+    // The rebuild must be able to run while the database has NO tables yet.
+    // Database-backed session middleware (and error sharing, which reads the
+    // session bag) would otherwise abort with a 500 before this closure ever
+    // executes — the endpoint would be a victim of the very outage it exists
+    // to fix. Stripped deliberately; the secret key + self-lock guard it.
+    ->withoutMiddleware([
+        \Illuminate\Session\Middleware\StartSession::class,
+        \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+    ])->name('system.rebuild-db');
 
 // ── Storefront ──────────────────────────────────────────────────────
 Route::get('/', [PageController::class, 'home'])->name('home');
