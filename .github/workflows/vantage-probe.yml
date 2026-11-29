@@ -24,9 +24,9 @@ jobs:
               -H "Accept-Language: en-US,en;q=0.9" \
               -c /tmp/cj -b /tmp/cj -D "$hdr" "$1" -o "$out" || true
             local ct size title
-            ct=$(grep -i '^content-type:' "$hdr" | tr -d '\r' | awk '{print $2}')
-            size=$(wc -c < "$out")
-            title=$(grep -oE '<title>[^<]*</title>' "$out" | head -1)
+            ct=$(grep -i '^content-type:' "$hdr" | tr -d '\r' | awk '{print $2}' || true)
+            size=$(wc -c < "$out" || true)
+            title=$(grep -oE '<title>[^<]*</title>' "$out" | head -1 || true)
             local verdict="OK"
             if echo "$title" | grep -qE "One moment|Loader" || \
                { echo "$ct" | grep -q "text/html" && echo "$2" | grep -qE "\.(css|js)$"; }; then
